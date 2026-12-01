@@ -27,6 +27,18 @@ class AttendanceSummaryTable extends StatefulWidget {
   final ValueChanged<AttendanceSummaryRow>? onMemberTap;
   final String? memberDetailHint;
 
+  static const compactMetrics = [
+    AttendanceMetric.checkinRecordCount,
+    AttendanceMetric.attendanceDays,
+    AttendanceMetric.expectedDays,
+    AttendanceMetric.normalAttendanceDays,
+    AttendanceMetric.exceptionDays,
+    AttendanceMetric.regularWorkHours,
+    AttendanceMetric.exceptionCount,
+    AttendanceMetric.timeExceptionCount,
+    AttendanceMetric.notCheckedInCount,
+  ];
+
   @override
   State<AttendanceSummaryTable> createState() => _AttendanceSummaryTableState();
 }
@@ -34,14 +46,9 @@ class AttendanceSummaryTable extends StatefulWidget {
 class _AttendanceSummaryTableState extends State<AttendanceSummaryTable> {
   @override
   Widget build(BuildContext context) {
-    final query = widget.query.trim().toLowerCase();
-    final filteredRows = widget.rows
-        .where((row) {
-          return query.isEmpty || row.searchableText.contains(query);
-        })
-        .toList(growable: false);
+    final filteredRows = filterAttendanceSummaryRows(widget.rows, widget.query);
 
-    final metrics = widget.visibleMetrics ?? _compactMetrics;
+    final metrics = visibleMetrics;
     final totals = <AttendanceMetric, double>{
       for (final metric in metrics)
         metric: filteredRows.fold<double>(
@@ -163,19 +170,7 @@ class _AttendanceSummaryTableState extends State<AttendanceSummaryTable> {
   ];
 
   List<AttendanceMetric> get visibleMetrics =>
-      widget.visibleMetrics ?? _compactMetrics;
-
-  static const _compactMetrics = [
-    AttendanceMetric.checkinRecordCount,
-    AttendanceMetric.attendanceDays,
-    AttendanceMetric.expectedDays,
-    AttendanceMetric.normalAttendanceDays,
-    AttendanceMetric.exceptionDays,
-    AttendanceMetric.regularWorkHours,
-    AttendanceMetric.exceptionCount,
-    AttendanceMetric.timeExceptionCount,
-    AttendanceMetric.notCheckedInCount,
-  ];
+      widget.visibleMetrics ?? AttendanceSummaryTable.compactMetrics;
 
   static const _sqlDetailMetrics = [
     AttendanceMetric.checkinRecordCount,

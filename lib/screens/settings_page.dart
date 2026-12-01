@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -637,82 +639,121 @@ class _SettingsPageState extends State<SettingsPage> {
     AttendanceSyncMode mode,
     AttendanceSyncDataset dataset,
   ) async {
-    final progress = ValueNotifier<String>(
-      '正在准备${mode == AttendanceSyncMode.full ? '全量' : '增量'}'
-      '获取${dataset.label}…',
-    );
-    final navigator = Navigator.of(context, rootNavigator: true);
-    showDialog<void>(
+    final modeLabel = mode == AttendanceSyncMode.full ? '全量' : '增量';
+    var completed = false;
+    var succeeded = false;
+    var dialogMessage = '正在准备$modeLabel获取${dataset.label}…';
+    late StateSetter updateDialog;
+    final dialogReady = Completer<void>();
+    final dialogFuture = showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          title: Text(
-            '正在${mode == AttendanceSyncMode.full ? '全量' : '增量'}'
-            '获取${dataset.label}',
-          ),
-          content: SizedBox(
-            width: 500,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const LinearProgressIndicator(),
-                const SizedBox(height: 18),
-                ValueListenableBuilder<String>(
-                  valueListenable: progress,
-                  builder: (context, message, child) => Text(
-                    message,
-                    style: TospinoHrText.body.copyWith(
-                      color: TospinoHrColors.ink,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.6,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          updateDialog = setDialogState;
+          if (!dialogReady.isCompleted) {
+            dialogReady.complete();
+          }
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: Text(
+                completed
+                    ? '$modeLabel获取${dataset.label}${succeeded ? '完成' : '失败'}'
+                    : '正在$modeLabel获取${dataset.label}',
+              ),
+              content: SizedBox(
+                width: 500,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!completed)
+                      const LinearProgressIndicator()
+                    else
+                      Row(
+                        children: [
+                          Icon(
+                            succeeded
+                                ? Icons.check_circle_rounded
+                                : Icons.error_rounded,
+                            color: succeeded
+                                ? TospinoHrColors.success
+                                : TospinoHrColors.danger,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            succeeded ? '同步已完成' : '同步未完成',
+                            style: TextStyle(
+                              color: succeeded
+                                  ? TospinoHrColors.success
+                                  : TospinoHrColors.danger,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 18),
+                    Text(
+                      dialogMessage,
+                      style: TospinoHrText.body.copyWith(
+                        color: TospinoHrColors.ink,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.6,
+                      ),
                     ),
-                  ),
+                    if (mode == AttendanceSyncMode.full && !completed) ...[
+                      const SizedBox(height: 14),
+                      const Text(
+                        '全量获取期间不可离开当前页面。',
+                        style: TextStyle(
+                          color: TospinoHrColors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                if (mode == AttendanceSyncMode.full) ...[
-                  const SizedBox(height: 14),
-                  const Text(
-                    '全量获取期间不可离开当前页面。',
-                    style: TextStyle(
-                      color: TospinoHrColors.danger,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ],
+              ),
+              actions: completed
+                  ? [
+                      FilledButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: TospinoHrColors.brand,
+                        ),
+                        child: const Text('关闭'),
+                      ),
+                    ]
+                  : null,
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    var lastMessage = progress.value;
-    final succeeded = await widget.onSync(mode, dataset, (message) {
-      lastMessage = message;
-      progress.value = message;
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (navigator.canPop()) {
-      navigator.pop();
+    await dialogReady.future;
+    try {
+      succeeded = await widget.onSync(mode, dataset, (message) {
+        dialogMessage = message;
+        if (mounted) {
+          updateDialog(() {});
+        }
+      });
+      if (!succeeded) {
+        dialogMessage = dialogMessage.startsWith('同步失败')
+            ? dialogMessage
+            : '$modeLabel获取${dataset.label}失败：$dialogMessage';
+      }
+    } catch (error) {
+      dialogMessage = '$modeLabel获取${dataset.label}失败：$error';
     }
-    progress.dispose();
-    await _loadStats();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            succeeded
-                ? '${mode == AttendanceSyncMode.full ? '全量' : '增量'}'
-                      '${dataset.label}获取已完成'
-                : lastMessage,
-          ),
-        ),
-      );
+      updateDialog(() => completed = true);
     }
+    await dialogFuture;
+    await _loadStats();
   }
 }
 

@@ -108,6 +108,19 @@ class AttendanceSummaryRow {
   }
 }
 
+List<AttendanceSummaryRow> filterAttendanceSummaryRows(
+  Iterable<AttendanceSummaryRow> rows,
+  String query,
+) {
+  final normalizedQuery = query.trim().toLowerCase();
+  if (normalizedQuery.isEmpty) {
+    return rows.toList(growable: false);
+  }
+  return rows
+      .where((row) => row.searchableText.contains(normalizedQuery))
+      .toList(growable: false);
+}
+
 class AttendanceSyncWindow {
   const AttendanceSyncWindow({
     required this.year,

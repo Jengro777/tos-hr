@@ -35,7 +35,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final database = _FakeAttendanceDatabase();
+    final database = _ReportingAttendanceDatabase();
 
     await tester.pumpWidget(
       WecomCheckinApp(
@@ -56,9 +56,33 @@ void main() {
     expect(find.text('历史汇总'), findsOneWidget);
     await tester.tap(find.text('月报'));
     await tester.pumpAndSettle();
-    expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
+    final previousMonth = DateTime(
+      DateTime.now().year,
+      DateTime.now().month - 1,
+    );
+    final previousMonthStart =
+        '${previousMonth.year}-'
+        '${previousMonth.month.toString().padLeft(2, '0')}-01';
+    final previousMonthEnd = DateTime(
+      previousMonth.year,
+      previousMonth.month + 1,
+      0,
+    );
+    final previousMonthEndText =
+        '${previousMonthEnd.year}-'
+        '${previousMonthEnd.month.toString().padLeft(2, '0')}-'
+        '${previousMonthEnd.day.toString().padLeft(2, '0')}';
+    expect(find.byType(DropdownButtonFormField<int>), findsNothing);
+    expect(find.text('开始日期'), findsOneWidget);
+    expect(find.text('结束日期'), findsOneWidget);
+    expect(find.text(previousMonthStart), findsOneWidget);
+    expect(find.text(previousMonthEndText), findsOneWidget);
     expect(find.text('查看月报'), findsOneWidget);
     expect(find.text('成员 UserID'), findsNothing);
+    await tester.tap(find.text('查看月报'));
+    await tester.pumpAndSettle();
+    expect(find.text('吴振国'), findsOneWidget);
+    expect(find.text('导出 Excel'), findsOneWidget);
     await tester.tap(find.text('年报'));
     await tester.pumpAndSettle();
     expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
@@ -66,6 +90,9 @@ void main() {
     expect(find.text('查看年报'), findsOneWidget);
     expect(find.text('成员筛选'), findsOneWidget);
     expect(find.textContaining('动态获取'), findsNothing);
+    await tester.tap(find.text('查看年报'));
+    await tester.pumpAndSettle();
+    expect(find.text('导出 Excel'), findsOneWidget);
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(find.text('连接状态'), findsOneWidget);
@@ -177,4 +204,41 @@ class _UnavailableAttendanceDatabase extends _FakeAttendanceDatabase {
       checkedAt: DateTime.now(),
     );
   }
+}
+
+class _ReportingAttendanceDatabase extends _FakeAttendanceDatabase {
+  @override
+  Future<List<AttendanceSummaryRow>> loadMonthlySummary({
+    required DateTime firstMonth,
+    required DateTime lastMonth,
+    Set<String> userIds = const {},
+  }) async {
+    return [_summaryRow(month: firstMonth.month)];
+  }
+
+  @override
+  Future<List<AttendanceSummaryRow>> loadSummary({
+    required int firstYear,
+    required int lastYear,
+    Set<String> userIds = const {},
+  }) async {
+    return [_summaryRow()];
+  }
+}
+
+AttendanceSummaryRow _summaryRow({int? month}) {
+  return AttendanceSummaryRow(
+    year: DateTime.now().year,
+    month: month,
+    name: '吴振国',
+    userId: 'PM07',
+    ruleNames: '平台打卡',
+    departments: 'Tospino/平台',
+    sourceRecordCount: 42,
+    metrics: {
+      for (final metric in AttendanceMetric.values) metric: 0,
+      AttendanceMetric.expectedDays: 20,
+      AttendanceMetric.regularWorkHours: 160.5,
+    },
+  );
 }

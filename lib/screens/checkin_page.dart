@@ -13,9 +13,10 @@ import '../data/checkin_record.dart';
 import '../data/monthly_report.dart';
 import '../data/wecom_exception.dart';
 import '../data/wecom_member.dart';
-import '../services/wecom_api_client.dart';
+import '../services/attendance_excel_exporter.dart';
 import '../services/attendance_sync_service.dart';
 import '../services/sync_api_server.dart';
+import '../services/wecom_api_client.dart';
 import '../theme/tospino_hr_style.dart';
 import '../widgets/attendance_summary_table.dart';
 import 'settings_page.dart';
@@ -59,8 +60,8 @@ class _CheckinPageState extends State<CheckinPage> {
 
   late DateTime _startDate;
   late DateTime _endDate;
-  late int _reportYear;
-  late int _reportMonthNumber;
+  late DateTime _reportStartDate;
+  late DateTime _reportEndDate;
   late int _summaryYear;
   late DateTime _allStartDate;
   late DateTime _allEndDate;
@@ -76,6 +77,7 @@ class _CheckinPageState extends State<CheckinPage> {
   List<WeComMember> _members = const [];
   bool _isLoading = false;
   bool _isLoadingMoreRecords = false;
+  bool _isExporting = false;
   bool _hasSearched = false;
   String? _errorMessage;
   String? _summaryProgress;
@@ -101,8 +103,9 @@ class _CheckinPageState extends State<CheckinPage> {
     final now = DateTime.now();
     _endDate = DateTime(now.year, now.month, now.day);
     _startDate = _endDate;
-    _reportYear = now.year;
-    _reportMonthNumber = now.month;
+    final previousMonth = DateTime(now.year, now.month - 1);
+    _reportStartDate = DateTime(previousMonth.year, previousMonth.month);
+    _reportEndDate = DateTime(previousMonth.year, previousMonth.month + 1, 0);
     _summaryYear = now.year;
     _allEarliestDate = DateTime(2018);
     _allStartDate = _allEarliestDate;
@@ -428,67 +431,12 @@ class _CheckinPageState extends State<CheckinPage> {
           ] else ...[
             if (_mode == _WorkspaceMode.monthly) ...[
               const SizedBox(height: 18),
-              const _FieldLabel('年月'),
+              const _FieldLabel('日期范围'),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _reportYear,
-                      isExpanded: true,
-                      decoration: _inputDecoration(),
-                      items: [
-                        for (
-                          var year = DateTime.now().year;
-                          year >= 2018;
-                          year--
-                        )
-                          DropdownMenuItem(value: year, child: Text('$year 年')),
-                      ],
-                      onChanged: _isLoading
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _reportYear = value;
-                                  _hasSearched = false;
-                                  _summaryRows = const [];
-                                });
-                              }
-                            },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _reportMonthNumber,
-                      isExpanded: true,
-                      decoration: _inputDecoration(),
-                      items: [
-                        for (var month = 1; month <= 12; month++)
-                          DropdownMenuItem(
-                            value: month,
-                            child: Text('$month 月'),
-                          ),
-                      ],
-                      onChanged: _isLoading
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _reportMonthNumber = value;
-                                  _hasSearched = false;
-                                  _summaryRows = const [];
-                                });
-                              }
-                            },
-                    ),
-                  ),
-                ],
-              ),
+              _buildReportDateRange(),
               const SizedBox(height: 9),
               const Text(
-                '直接查看所选自然月的企业微信月报原数据。',
+                '直接查看所选日期范围覆盖的自然月企业微信月报原数据。',
                 style: TextStyle(color: _muted, fontSize: 12),
               ),
             ] else if (_mode == _WorkspaceMode.summary) ...[
@@ -796,50 +744,8 @@ class _CheckinPageState extends State<CheckinPage> {
         crossAxisAlignment: WrapCrossAlignment.end,
         children: [
           SizedBox(
-            width: compact ? double.infinity : 170,
-            child: DropdownButtonFormField<int>(
-              initialValue: _reportYear,
-              isExpanded: true,
-              decoration: _inputDecoration(),
-              items: [
-                for (var year = DateTime.now().year; year >= 2018; year--)
-                  DropdownMenuItem(value: year, child: Text('$year 年')),
-              ],
-              onChanged: _isLoading
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() {
-                          _reportYear = value;
-                          _hasSearched = false;
-                          _summaryRows = const [];
-                        });
-                      }
-                    },
-            ),
-          ),
-          SizedBox(
-            width: compact ? double.infinity : 170,
-            child: DropdownButtonFormField<int>(
-              initialValue: _reportMonthNumber,
-              isExpanded: true,
-              decoration: _inputDecoration(),
-              items: [
-                for (var month = 1; month <= 12; month++)
-                  DropdownMenuItem(value: month, child: Text('$month 月')),
-              ],
-              onChanged: _isLoading
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() {
-                          _reportMonthNumber = value;
-                          _hasSearched = false;
-                          _summaryRows = const [];
-                        });
-                      }
-                    },
-            ),
+            width: compact ? double.infinity : 390,
+            child: _buildReportDateRange(),
           ),
           if (includeAction)
             SizedBox(
@@ -933,6 +839,35 @@ class _CheckinPageState extends State<CheckinPage> {
             width: compact ? double.infinity : 188,
             child: _buildQueryAction(),
           ),
+      ],
+    );
+  }
+
+  Widget _buildReportDateRange() {
+    return Row(
+      children: [
+        Expanded(
+          child: _DateField(
+            label: '开始日期',
+            date: _reportStartDate,
+            onTap: _isLoading ? null : () => _pickReportDate(isStart: true),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 7),
+          child: Icon(
+            Icons.arrow_forward_rounded,
+            size: 16,
+            color: TospinoHrColors.ink4,
+          ),
+        ),
+        Expanded(
+          child: _DateField(
+            label: '结束日期',
+            date: _reportEndDate,
+            onTap: _isLoading ? null : () => _pickReportDate(isStart: false),
+          ),
+        ),
       ],
     );
   }
@@ -1154,7 +1089,7 @@ class _CheckinPageState extends State<CheckinPage> {
   Widget _buildMonthlyResultPanel() {
     return _buildAnalyticsResultPanel(
       title: '企业微信月报',
-      subtitle: '直接展示所选自然月拉取的企业微信月报原数据',
+      subtitle: '直接展示所选日期范围覆盖的自然月企业微信月报原数据',
       icon: Icons.calendar_view_month_outlined,
       periodColumnLabel: '月份',
       showYearFilter: false,
@@ -1202,6 +1137,15 @@ class _CheckinPageState extends State<CheckinPage> {
         .map((row) => row.userId.isEmpty ? row.name : row.userId)
         .toSet()
         .length;
+    final exportableRowCount = filterAttendanceSummaryRows(
+      _summaryRows,
+      _summarySearchController.text,
+    ).length;
+    final canExport =
+        _hasSearched &&
+        !_isLoading &&
+        exportableRowCount > 0 &&
+        (_mode == _WorkspaceMode.monthly || _mode == _WorkspaceMode.summary);
 
     return _SectionCard(
       child: Column(
@@ -1223,6 +1167,39 @@ class _CheckinPageState extends State<CheckinPage> {
                 ),
             ],
           ),
+          if (canExport) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: _isExporting
+                    ? null
+                    : () => _exportAnalytics(
+                        metrics:
+                            visibleMetrics ??
+                            AttendanceSummaryTable.compactMetrics,
+                        periodColumnLabel: periodColumnLabel,
+                      ),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: TospinoHrColors.brand,
+                  side: const BorderSide(
+                    color: TospinoHrColors.brandTintBorder,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                ),
+                icon: _isExporting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.file_download_outlined, size: 18),
+                label: Text(_isExporting ? '正在导出…' : '导出 Excel'),
+              ),
+            ),
+          ],
           if (_hasSearched) ...[
             const SizedBox(height: 16),
             LayoutBuilder(
@@ -1310,7 +1287,7 @@ class _CheckinPageState extends State<CheckinPage> {
             const _EmptyState(
               icon: Icons.event_busy_rounded,
               title: '没有查到汇总数据',
-              description: '请检查年月范围和成员权限，或前往设置重新获取打卡记录。',
+              description: '请检查筛选范围和成员权限，或前往设置重新获取打卡记录。',
             )
           else
             AttendanceSummaryTable(
@@ -1339,6 +1316,52 @@ class _CheckinPageState extends State<CheckinPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _exportAnalytics({
+    required List<AttendanceMetric> metrics,
+    required String periodColumnLabel,
+  }) async {
+    if (_isExporting ||
+        (_mode != _WorkspaceMode.monthly && _mode != _WorkspaceMode.summary)) {
+      return;
+    }
+
+    final mode = _mode;
+    final sheetName = mode == _WorkspaceMode.monthly ? '月报' : '年报';
+    final fileName = mode == _WorkspaceMode.monthly
+        ? '企业微信月报_'
+              '${DateFormat('yyyy-MM-dd').format(_reportStartDate)}_'
+              '${DateFormat('yyyy-MM-dd').format(_reportEndDate)}'
+        : '企业微信年报_$_summaryYear';
+
+    setState(() => _isExporting = true);
+    await Future<void>.delayed(Duration.zero);
+    try {
+      final export = buildAttendanceExcelExport(
+        fileName: fileName,
+        sheetName: sheetName,
+        periodColumnLabel: periodColumnLabel,
+        rows: _summaryRows,
+        metrics: metrics,
+        query: _summarySearchController.text,
+      );
+      final savedPath = await saveAttendanceExcelExport(export);
+      if (!mounted) {
+        return;
+      }
+      _showOperationPrompt(
+        savedPath == null ? '已取消导出' : '已导出 ${export.rowCount} 条${sheetName}数据',
+      );
+    } catch (error) {
+      if (mounted) {
+        _showOperationPrompt('导出 Excel 失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
   }
 
   String _formatSummaryNumber(double value, int decimalPlaces) {
@@ -1429,6 +1452,38 @@ class _CheckinPageState extends State<CheckinPage> {
   Future<void> _resetAllDateRange() async {
     setState(() => _allDateRangeAuto = true);
     await _loadLocalData();
+  }
+
+  Future<void> _pickReportDate({required bool isStart}) async {
+    final today = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: isStart ? _reportStartDate : _reportEndDate,
+      firstDate: DateTime(2018),
+      lastDate: DateTime(today.year, today.month, today.day),
+      helpText: isStart ? '选择开始日期' : '选择结束日期',
+      cancelText: '取消',
+      confirmText: '确定',
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      if (isStart) {
+        _reportStartDate = picked;
+        if (_reportEndDate.isBefore(picked)) {
+          _reportEndDate = picked;
+        }
+      } else {
+        _reportEndDate = picked;
+        if (picked.isBefore(_reportStartDate)) {
+          _reportStartDate = picked;
+        }
+      }
+      _hasSearched = false;
+      _summaryRows = const [];
+      _errorMessage = null;
+    });
   }
 
   Future<void> _search() {
@@ -1535,6 +1590,11 @@ class _CheckinPageState extends State<CheckinPage> {
   Future<void> _loadLocalData({bool showLoading = true}) async {
     FocusManager.instance.primaryFocus?.unfocus();
     final userIds = <String>[];
+    if (_mode == _WorkspaceMode.monthly &&
+        _reportStartDate.isAfter(_reportEndDate)) {
+      setState(() => _errorMessage = '开始日期不能晚于结束日期');
+      return;
+    }
     if (showLoading) {
       setState(() {
         _isLoading = true;
@@ -1880,10 +1940,7 @@ class _CheckinPageState extends State<CheckinPage> {
 
   (DateTime, DateTime) _analyticsRange() {
     return switch (_mode) {
-      _WorkspaceMode.monthly => (
-        DateTime(_reportYear, _reportMonthNumber),
-        DateTime(_reportYear, _reportMonthNumber),
-      ),
+      _WorkspaceMode.monthly => (_reportStartDate, _reportEndDate),
       _WorkspaceMode.summary => (
         DateTime(_summaryYear),
         DateTime(_summaryYear, 12),
