@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tospino_hr/data/attendance_summary.dart';
 import 'package:tospino_hr/services/attendance_excel_builder.dart';
+import 'package:tospino_hr/services/attendance_excel_fallback_io.dart';
 
 void main() {
   test('builds a typed monthly Excel workbook from filtered rows', () {
@@ -106,6 +109,42 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test(
+    'writes a fallback file when no save-dialog plugin is available',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'tospino_hr_excel_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final export = buildAttendanceExcelExport(
+        fileName: 'fallback_report',
+        sheetName: '月报',
+        periodColumnLabel: '月份',
+        rows: [
+          _row(
+            month: 11,
+            name: '吴振国',
+            userId: 'PM07',
+            expectedDays: 20,
+            regularWorkHours: 160.5,
+          ),
+        ],
+        metrics: const [AttendanceMetric.expectedDays],
+      );
+
+      final path = await saveAttendanceExcelToFallbackLocation(
+        export,
+        destinationDirectory: directory,
+      );
+
+      final savedPath = path!;
+      expect(savedPath, endsWith('fallback_report.xlsx'));
+      expect(await File(savedPath).exists(), isTrue);
+      final workbook = Excel.decodeBytes(await File(savedPath).readAsBytes());
+      expect(workbook.tables, isNotEmpty);
+    },
+  );
 }
 
 AttendanceSummaryRow _row({
